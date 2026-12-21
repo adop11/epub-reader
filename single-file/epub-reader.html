@@ -28,6 +28,8 @@ body{background:radial-gradient(1200px 700px at 20% 0%,#1d3473 0%,#0b1431 60%) f
 #app{display:grid;grid-template-rows:auto auto 1fr auto;position:fixed;left:0;top:0;width:100vw;height:100dvh;background:var(--bg);color:var(--ink);border-radius:12px;overflow:hidden;box-shadow:0 24px 70px #0008,0 0 0 1px #ffffff1f;transform:translateZ(0);z-index:1}
 body.max #app{left:0!important;top:0!important;width:100vw!important;height:100dvh!important;border-radius:0;box-shadow:none}
 body.min #app{display:none}
+body.home footer{display:none}
+body.home #tocBtn{display:none}
 body.moving,body.moving *{user-select:none!important;cursor:inherit}
 body.moving #content{transition:none}
 .wbar{display:flex;align-items:center;gap:2px;height:36px;padding-inline:12px 4px;background:var(--shell);color:var(--shellink);cursor:grab;touch-action:none;user-select:none}
@@ -281,7 +283,7 @@ async function openBook(data,mode='file'){
     if(author){const s=document.createElement('small');s.textContent=author;$('#title').append(s)}
     document.title=title;$('#wtitle').textContent=$('#dockT').textContent=title+(author?' · '+author:'');
     buildToc();
-    $('#drop').classList.add('hide');msg('');$('#libMsg').textContent='';
+    $('#drop').classList.add('hide');document.body.classList.remove('home');msg('');$('#libMsg').textContent='';
     if(mode!=='sample'){
       save('epubLastKey',key);
       const old=await idbGet('books',key);
@@ -387,6 +389,7 @@ function progressOf(r){const p=load(r.key);if(!p)return 0;const v=p.pr!=null?p.p
 function ago(t){const m=(Date.now()-t)/6e4;if(m<1)return 'just now';if(m<60)return Math.floor(m)+' min ago';const h=m/60;if(h<24)return Math.floor(h)+' h ago';const d=Math.floor(h/24);if(d<30)return d+(d<2?' day':' days')+' ago';return new Date(t).toLocaleDateString()}
 const hues=['#1b3470','#5a2a6e','#0f5b55','#7a3b1d','#2d4a1e','#6b1f3a'];
 async function showHome(){
+  if(!book)document.body.classList.add('home');
   const list=(await allBooks()).sort((a,b)=>b.opened-a.opened);
   const d=$('#drop');d.classList.remove('hide');d.classList.toggle('has',list.length>0);
   covUrls.forEach(URL.revokeObjectURL);covUrls=[];
@@ -433,7 +436,16 @@ async function addFiles(fs){
 const pick=e=>{addFiles(e.target.files);e.target.value=''};
 $('#file').addEventListener('change',pick);$('#file2').addEventListener('change',pick);$('#file3').addEventListener('change',pick);
 $('#sample').addEventListener('click',sample);$('#sample2').addEventListener('click',sample);
-$('#libBtn').addEventListener('click',()=>{closeAll();const d=$('#drop');if(book&&!d.classList.contains('hide'))d.classList.add('hide');else showHome()});
+function closeBook(){
+  book=null;key='';zip=null;cur=0;page=0;pages=1;
+  Object.values(urls).forEach(URL.revokeObjectURL);urls={};
+  $('#content').replaceChildren();$('#content').style.transform='';
+  $('#title').innerHTML='Your library';
+  document.title='EPUB reader';
+  const wt=document.querySelector('#wtitle'),dk=document.querySelector('#dockT');if(wt)wt.textContent='EPUB reader';if(dk)dk.textContent='EPUB reader';
+  document.body.classList.add('home');
+}
+$('#libBtn').addEventListener('click',()=>{closeAll();closeBook();showHome()});
 $('#grid').addEventListener('click',e=>{
   const rm=e.target.closest('[data-rm]');
   if(rm){if(rm.classList.contains('sure'))removeBook(rm.dataset.rm);else{rm.classList.add('sure');rm.textContent='Remove?';setTimeout(()=>{if(rm.isConnected){rm.classList.remove('sure');rm.textContent='✕'}},3000)}return}
