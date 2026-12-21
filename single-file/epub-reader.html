@@ -408,7 +408,21 @@ function idb(){return dbp||(dbp=new Promise((res,rej)=>{
 function blockedNote(on){if(on)busy('Finishing an update of your library…\nClose any other EPUB reader tabs or app windows, and it will continue by itself.')}
 function req(store,mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q.result===undefined?true:q.result);t.onerror=t.onabort=()=>rej(t.error)}))}
 const idbGet=(s,k)=>req(s,'readonly',o=>o.get(k)).then(r=>r===true?null:r).catch(()=>null);
-const allBooks=()=>req('books','readonly',o=>o.getAll()).then(r=>(Array.isArray(r)?r:[]).map(({data,...m})=>m));
+// List the library one book at a time (with progress). Books saved by older versions still carry their whole file;
+// those files are moved to the 'files' store once, in the background, so later loads only read the small card details.
+let moving=null;
+async function allBooks(prog){
+  const d=await idb();
+  const n=await new Promise((res,rej)=>{const q=d.transaction('books').objectStore('books').count();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+  const out=[],old=[];
+  await new Promise((res,rej)=>{
+    const t=d.transaction('books'),c=t.objectStore('books').openCursor();
+    c.onsuccess=()=>{const cur=c.result;if(!cur)return;const {data,...m}=cur.value;if(data)old.push(m.key);out.push(m);prog&&prog(out.length,n);cur.continue()};
+    t.oncomplete=()=>res();t.onerror=t.onabort=()=>rej(t.error);
+  });
+  if(old.length&&!moving)moving=(async()=>{for(const k of old){const r=await idbGet('books',k);if(r&&r.data&&await putFile(k,r.data)){delete r.data;await putBook(r)}}moving=null})().catch(()=>{moving=null});
+  return out;
+}
 const putBook=r=>req('books','readwrite',o=>o.put(r)).then(()=>true).catch(()=>false);
 const putFile=(k,buf)=>req('files','readwrite',o=>o.put(buf,k)).then(()=>true).catch(()=>false);
 async function getFile(k){
@@ -447,8 +461,8 @@ async function showHome(){
   const seq=openSeq;
   if(!book){document.body.classList.add('home');$('#title').innerHTML='Your library'}
   let local;
-  const slow=setTimeout(()=>busy('Loading your library…'),250);
-  try{local=await allBooks()}catch(e){clearTimeout(slow);console.error(e);if(seq===openSeq){$('#drop').classList.remove('hide');fail('Could not load your library:\n'+(e.message||e),showHome)}return}
+  let shown=false;const slow=setTimeout(()=>{shown=true;busy('Loading your library…')},250);
+  try{local=await allBooks((i,n)=>{if((shown||!$('#ovl').hidden)&&n)busy('Loading your library… '+Math.round(i/n*100)+'%\n'+i+' of '+n+' books',i/n)})}catch(e){clearTimeout(slow);console.error(e);if(seq===openSeq){$('#drop').classList.remove('hide');fail('Could not load your library:\n'+(e.message||e),showHome)}return}
   clearTimeout(slow);busy(false);
   const have=new Set(local.map(r=>r.key));
   const list=local.sort((a,b)=>b.opened-a.opened);
@@ -600,8 +614,8 @@ setMode(win.shown||win.mode||'float');
 applyPrefs();
 (async()=>{
   busy('Loading your library…');
-  const list=await allBooks().catch(()=>null);
-  if(list&&!list.length){const old=await idbGet('b','last');if(old){msg('Opening your last book…');await openBook(old,'file');req('b','readwrite',o=>o.delete('last')).catch(()=>{});return}}
+  const count=await idb().then(d=>new Promise(r=>{const q=d.transaction('books').objectStore('books').count();q.onsuccess=()=>r(q.result);q.onerror=()=>r(-1)})).catch(()=>-1);
+  if(count===0){const old=await idbGet('b','last');if(old){msg('Opening your last book…');await openBook(old,'file');req('b','readwrite',o=>o.delete('last')).catch(()=>{});return}}
   await showHome();   // always start on the library; each book still reopens at its own page
 })();
 }
