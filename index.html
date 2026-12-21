@@ -489,6 +489,16 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();next()}
   if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();prev()}
 });
+// mouse wheel / trackpad: one page per scroll gesture
+let wAcc=0,wLock=0;
+$('#main').addEventListener('wheel',e=>{
+  if(!book||e.ctrlKey)return;
+  e.preventDefault();
+  const d=Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX;
+  const now=Date.now();if(now<wLock){wAcc=0;return}
+  wAcc+=e.deltaMode===1?d*30:d;
+  if(Math.abs(wAcc)>=40){const fwd=wAcc>0;wAcc=0;wLock=now+300;fwd?next():prev()}
+},{passive:false});
 let sx=null;
 $('#main').addEventListener('touchstart',e=>{sx=e.touches[0].clientX},{passive:true});
 $('#main').addEventListener('touchend',e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>50)dx<0?next():prev()});
