@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EPUB reader</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#10224a">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="EPUB reader">
+<meta name="description" content="A browser EPUB reader. Open or drop an .epub ebook file and read it page by page with a table of contents, adjustable text size, serif or sans type and paper, sepia or night themes. A library screen shows every book as a cover card with its reading progress percentage and when it was last read; the last book reopens automatically at the page where you stopped, like a simple e-reader or Kindle-style reading app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,700;1,7..72,400&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#15171c);--ink:light-dark(#1d1d1f,#e7e5e0);--mute:light-dark(#6b6a66,#9a988f);--line:light-dark(#e4e1da,#2b2e35);--acc:#2f6bff;--shell:#10224a;--shellink:#f3f5fb}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+body.sepia{--bg:#f4ecd8;--ink:#3b2f22;--mute:#7c6a55;--line:#e2d6bb}
+body.night{--bg:#111316;--ink:#d8d6d0;--mute:#8b8880;--line:#25282e;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;min-width:44px;border-radius:10px}
+button:focus-visible,label:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+html{background:#0b1431}
+body{background:radial-gradient(1200px 700px at 20% 0%,#1d3473 0%,#0b1431 60%) fixed}
+#app{display:grid;grid-template-rows:auto auto 1fr auto;position:fixed;left:0;top:0;width:100vw;height:100dvh;background:var(--bg);color:var(--ink);border-radius:12px;overflow:hidden;box-shadow:0 24px 70px #0008,0 0 0 1px #ffffff1f;transform:translateZ(0);z-index:1}
+body.max #app{left:0!important;top:0!important;width:100vw!important;height:100dvh!important;border-radius:0;box-shadow:none}
+body.min #app{display:none}
+body.moving,body.moving *{user-select:none!important;cursor:inherit}
+body.moving #content{transition:none}
+.wbar{display:flex;align-items:center;gap:2px;height:36px;padding-inline:12px 4px;background:var(--shell);color:var(--shellink);cursor:grab;touch-action:none;user-select:none}
+body.moving .wbar{cursor:grabbing}
+body.max .wbar{cursor:default}
+.wbar .wt{flex:1;font:600 13px/1 Figtree,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
+.wbar button{min-height:32px;min-width:40px;border-radius:8px;display:grid;place-items:center}
+.wbar button:hover{background:#ffffff1f}
+.wbar .ic{width:18px;height:18px}
+.rz{position:absolute;z-index:30;touch-action:none}
+.rz.n,.rz.s{left:10px;right:10px;height:8px;cursor:ns-resize}.rz.n{top:-2px}.rz.s{bottom:-2px}
+.rz.e,.rz.w{top:10px;bottom:10px;width:8px;cursor:ew-resize}.rz.e{right:-2px}.rz.w{left:-2px}
+.rz.ne,.rz.nw,.rz.se,.rz.sw{width:16px;height:16px}
+.rz.ne{top:-2px;right:-2px;cursor:nesw-resize}.rz.sw{bottom:-2px;left:-2px;cursor:nesw-resize}
+.rz.nw{top:-2px;left:-2px;cursor:nwse-resize}.rz.se{bottom:-2px;right:-2px;cursor:nwse-resize}
+.rz.se::after{content:"";position:absolute;right:5px;bottom:5px;width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);opacity:.6;pointer-events:none}
+body.max .rz{display:none}
+#dock{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:none;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:6px 6px 6px 16px;border-radius:14px;background:var(--shell);color:var(--shellink);box-shadow:0 12px 40px #0009,0 0 0 1px #ffffff26;font:600 14px/1.2 Figtree,sans-serif}
+body.min #dock{display:flex}
+#dock span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dock button{background:var(--acc);color:#fff;padding:0 16px;font-weight:600;white-space:nowrap}
+body.pwa .wbar,body.pwa .rz{display:none}
+.odl{overflow:auto;padding:0 8px 20px;flex:1}
+.odl button{display:flex;align-items:center;gap:10px;width:100%;text-align:start;padding:10px 12px;line-height:1.3}
+.odl button:hover{background:var(--line)}
+.odl .sz{margin-inline-start:auto;font-size:13px;color:var(--mute);white-space:nowrap}
+.odbar{display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:13px;color:var(--mute)}
+.odbar .path{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.odbar button{border:1px solid var(--line);padding:0 12px;min-height:36px}
+#odMsg{padding:4px 18px 10px;font-size:14px;color:var(--mute);min-height:1.5em}
+#odSign{margin:6px 18px;background:var(--acc);color:#fff;font-weight:600;padding:0 16px}
+.card.cloud .cv{opacity:.75}
+#syncSt{display:block;font:400 13px/1.4 Figtree,sans-serif;color:#8fa3d6;margin-top:4px}
+#deskHint{position:fixed;inset:0;display:none;place-items:center;color:#8fa3d6;font:400 15px/1.5 Figtree,sans-serif;text-align:center;padding:24px;pointer-events:none}
+body.min #deskHint{display:grid}
+header{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line)}
+header .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600;padding-inline:6px}
+header .t small{font-weight:400;color:var(--mute);margin-inline-start:8px}
+header button:hover{background:var(--line)}
+.ic{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+</style>
+<div id="app">
+<div class="wbar" id="wbar">
+  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="margin-inline-end:8px"><path d="M12 6c-2-1.3-5-2-8-1.6v13c3-.4 6 .3 8 1.6 2-1.3 5-2 8-1.6v-13c-3-.4-6 .3-8 1.6Zm0 0v13"/></svg>
+  <div class="wt" id="wtitle">EPUB reader</div>
+  <button id="wMin" title="Minimize" aria-label="Minimize"><svg class="ic" viewBox="0 0 24 24"><path d="M6 17h12"/></svg></button>
+  <button id="wMax" title="Maximize" aria-label="Maximize"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg></button>
+</div>
+<header>
+  <button id="tocBtn" title="Contents" aria-label="Contents"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <button id="libBtn" title="Library" aria-label="Library"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5.2l3.4-.9 3.1 15.4-3.4.9z"/></svg></button>
+  <div class="t" id="title">EPUB reader<small>open a book to start</small></div>
+  <label id="openBtn" title="Open .epub" style="display:inline-grid;place-items:center;min-width:44px;min-height:44px;border-radius:10px;cursor:pointer"><svg class="ic" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 15v4h16v-4"/></svg><input id="file" type="file" accept=".epub,application/epub+zip" hidden></label>
+  <button id="odBtn" title="Open from OneDrive" aria-label="Open from OneDrive"><svg class="ic" viewBox="0 0 24 24"><path d="M7 18h11a4 4 0 0 0 .6-7.95A6 6 0 0 0 7.3 8.5 4.75 4.75 0 0 0 7 18Z"/></svg></button>
+  <button id="setBtn" title="Display settings" aria-label="Display settings"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19 9 5h1l5 14M6 14h7M17 19l2.5-7h.5L22 19"/></svg></button>
+</header>
+
+<style>
+main{position:relative;overflow:hidden}
+#view{position:absolute;inset:24px clamp(18px,6vw,72px) 12px;overflow:hidden}
+#content{height:100%;column-fill:auto;transition:transform .28s ease;font-family:Literata,Georgia,serif;font-size:var(--fs,19px);line-height:1.65;hyphens:auto;overflow-wrap:break-word}
+body.sans #content{font-family:Figtree,system-ui,sans-serif}
+#content *{max-width:100%;color:inherit!important;background:transparent!important;font-family:inherit!important}
+#content img,#content svg{max-height:calc(var(--h) - 8px);height:auto;object-fit:contain;display:block;margin:1em auto;break-inside:avoid}
+#content h1,#content h2,#content h3{font-family:Figtree,system-ui,sans-serif!important;line-height:1.15;break-after:avoid;margin:.2em 0 .7em}
+#content h1{font-size:1.7em}#content h2{font-size:1.35em}
+#content p{margin:0 0 .8em}
+#content a{color:var(--acc)!important}
+#content blockquote{margin:1em 0;padding-inline-start:1em;border-inline-start:3px solid var(--line)}
+#content pre{white-space:pre-wrap}
+.tap{position:absolute;top:0;bottom:0;width:28%;z-index:2;min-height:0;border-radius:0}
+.tap.l{left:0}.tap.r{right:0}
+</style>
+<main id="main">
+  <div id="view"><div id="content"></div></div>
+  <button class="tap l" id="tapL" aria-label="Previous page"></button>
+  <button class="tap r" id="tapR" aria-label="Next page"></button>
+
+<style>
+#drop{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:24px;background:var(--shell);color:var(--shellink);text-align:center}
+#drop.hide{display:none}
+#drop h1{font:800 clamp(32px,6vw,52px)/1.05 Figtree,sans-serif;margin:18px 0 10px}
+#drop p{max-width:30em;margin:0 auto 22px;color:#b9c3dd}
+#drop .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#drop .b{display:inline-grid;place-items:center;padding:0 22px;min-height:48px;border-radius:12px;font-weight:600;cursor:pointer}
+#drop .b1{background:var(--acc);color:#fff}
+#drop .b2{border:1px solid #3b4f80}
+#drop.over{outline:3px dashed var(--acc);outline-offset:-14px}
+#drop svg{width:min(260px,55vw);height:auto}
+#msg{min-height:1.5em;margin-top:14px;color:#ffd27a}
+#drop.has{display:block;overflow:auto;text-align:start;padding:clamp(18px,4vw,40px)}
+#drop.has #hero{display:none}
+#lib{display:none;max-width:1240px;margin:0 auto}
+#drop.has #lib{display:block}
+#lib .top{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:22px}
+#lib .top h1{flex:1;margin:0;font-size:clamp(32px,5vw,44px)}
+#lib .top h1 small{display:block;font:400 15px/1.4 Figtree,sans-serif;color:#b9c3dd;margin-top:6px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 18px}
+.card{position:relative;display:flex;flex-direction:column;gap:8px;text-align:start;padding:0;min-height:0;border-radius:12px}
+.card .cv{aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:#1b3470;box-shadow:0 8px 24px #0006;display:grid;place-items:center;transition:transform .15s}
+.card:hover .cv{transform:translateY(-3px)}
+.card .cv img{width:100%;height:100%;object-fit:cover}
+.card .ph{padding:14px;font:700 17px/1.2 Literata,serif;color:#fff;text-align:center;overflow-wrap:anywhere}
+.card .nm{font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .au{font-size:13px;color:#b9c3dd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .pb{height:5px;border-radius:3px;background:#2a3c6e;overflow:hidden}
+.card .pb i{display:block;height:100%;background:#4f8bff}
+.card .pb i.done{background:#3fcf8e}
+.card .meta{display:flex;justify-content:space-between;gap:6px;font-size:13px;color:#b9c3dd}
+.card .meta b{color:#fff}
+.card.now .cv{outline:3px solid #4f8bff;outline-offset:3px}
+.rm{position:absolute;top:6px;right:6px;z-index:1;min-height:36px;min-width:36px;padding:0 10px;border-radius:18px;background:#0b1433cc;color:#fff;font-size:13px;opacity:0;transition:opacity .15s}
+.card:hover .rm,.card:focus-within .rm,.rm.sure{opacity:1}
+.rm.sure{background:#e8452c}
+@media (hover:none){.rm{opacity:.9}}
+#libMsg{color:#ffd27a;min-height:1.5em}
+.open{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:8px}
+.open:focus-visible{outline:2px solid #4f8bff;outline-offset:4px;border-radius:8px}
+</style>
+<div id="drop">
+  <section id="lib">
+    <div class="top">
+      <h1>Your library<small id="libSum"></small><small id="syncSt"></small></h1>
+      <div class="row">
+        <label class="b b1">Add a book<input id="file3" type="file" accept=".epub,application/epub+zip" multiple hidden></label>
+        <button class="b b1" data-od>From OneDrive</button>
+        <button class="b b2" id="sample2">Sample book</button>
+      </div>
+    </div>
+    <div id="libMsg" role="status"></div>
+    <div id="grid"></div>
+  </section>
+  <div id="hero">
+    <svg viewBox="0 0 260 150" aria-hidden="true">
+      <path d="M130 30C100 14 52 12 14 22v112c38-10 86-8 116 8 30-16 78-18 116-8V22c-38-10-86-8-116 8Z" fill="#1b3470" stroke="#5f84ff" stroke-width="2"/>
+      <path d="M130 30v112" stroke="#5f84ff" stroke-width="2"/>
+      <g stroke="#9fb6ff" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M34 44c28-5 56-4 80 4M34 60c28-5 56-4 80 4M34 76c28-5 56-4 80 4M34 92c28-5 56-4 60 2"/><path d="M146 48c24-8 52-9 80-4M146 64c24-8 52-9 80-4M146 80c24-8 52-9 80-4M146 96c18-6 40-8 56-6"/></g>
+    </svg>
+    <h1>Drop an EPUB here</h1>
+    <p>Read any DRM-free .epub from this device or your OneDrive. Books you open are kept on this device for offline reading, and your place syncs through OneDrive when you are online.</p>
+    <div class="row">
+      <label class="b b1">Choose a book<input id="file2" type="file" accept=".epub,application/epub+zip" hidden></label>
+      <button class="b b1" data-od>Open from OneDrive</button>
+      <button class="b b2" id="sample">Try a sample book</button>
+    </div>
+    <div id="msg" role="status"></div>
+  </div>
+</div>
+</main>
+
+<style>
+footer{display:flex;align-items:center;gap:10px;padding:4px 12px 8px;font-size:13px;color:var(--mute)}
+footer .bar{flex:1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+footer .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+footer span{white-space:nowrap}
+</style>
+<footer>
+  <button id="prev" aria-label="Previous page"><svg class="ic" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+  <span id="chap">–</span>
+  <div class="bar"><i id="prog"></i></div>
+  <span id="pg">–</span>
+  <button id="next" aria-label="Next page"><svg class="ic" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+</footer>
+
+<style>
+.panel{position:fixed;z-index:10;top:0;bottom:0;width:min(360px,88vw);background:var(--bg);border-inline-end:1px solid var(--line);box-shadow:0 0 40px #0004;transform:translateX(-105%);transition:transform .25s;display:flex;flex-direction:column}
+.panel.open{transform:none}
+.panel h2{font:800 20px/1.1 Figtree,sans-serif;margin:0;padding:18px 18px 10px;display:flex;justify-content:space-between;align-items:center}
+#toc{overflow:auto;padding:0 8px 20px}
+#toc button{display:block;width:100%;text-align:start;padding:10px 12px;line-height:1.3;min-height:44px}
+#toc button:hover{background:var(--line)}
+#toc button.on{color:var(--acc);font-weight:600}
+#settings{position:fixed;z-index:10;top:96px;right:10px;width:min(300px,calc(100vw - 20px));background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 40px #0003;padding:14px;display:none}
+#settings.open{display:block}
+#settings .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px}
+#settings .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#settings button{border:1px solid var(--line)}
+#settings button.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+#settings .lab{font-size:13px;color:var(--mute);margin:4px 0 6px}
+#shade{position:fixed;inset:0;z-index:9;background:#0003;display:none}
+#shade.open{display:block}
+</style>
+<div id="shade"></div>
+<nav class="panel" id="tocPanel" aria-label="Contents">
+  <h2>Contents <button id="tocClose" aria-label="Close">✕</button></h2>
+  <div id="toc"></div>
+</nav>
+<nav class="panel" id="odPanel" aria-label="OneDrive">
+  <h2>OneDrive <button id="odClose" aria-label="Close">✕</button></h2>
+  <div class="odbar"><button id="odUp">Up</button><span class="path" id="odPath">Files</span><button id="odOut">Sign out</button></div>
+  <div id="odMsg" role="status"></div>
+  <button id="odSign" hidden>Sign in to OneDrive</button>
+  <div class="odl" id="odList"></div>
+</nav>
+<div id="settings" role="dialog" aria-label="Display settings">
+  <div class="lab">Text size</div>
+  <div class="g"><button id="fsDown" aria-label="Smaller text">A−</button><button id="fsVal" disabled>19</button><button id="fsUp" aria-label="Larger text">A+</button></div>
+  <div class="lab">Typeface</div>
+  <div class="g g2"><button data-font="serif" style="font-family:Literata,serif">Serif</button><button data-font="sans">Sans</button></div>
+  <div class="lab">Page</div>
+  <div class="g"><button data-paper="paper">Paper</button><button data-paper="sepia" style="background:#f4ecd8;color:#3b2f22">Sepia</button><button data-paper="night" style="background:#111316;color:#d8d6d0">Night</button></div>
+</div>
+<div class="rz n" data-d="n"></div><div class="rz s" data-d="s"></div><div class="rz e" data-d="e"></div><div class="rz w" data-d="w"></div>
+<div class="rz ne" data-d="ne"></div><div class="rz nw" data-d="nw"></div><div class="rz se" data-d="se"></div><div class="rz sw" data-d="sw"></div>
+</div>
+<div id="deskHint">The reader is minimized.<br>Use the bar below to bring it back.</div>
+<div id="dock" role="region" aria-label="Minimized reader"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.3-5-2-8-1.6v13c3-.4 6 .3 8 1.6 2-1.3 5-2 8-1.6v-13c-3-.4-6 .3-8 1.6Zm0 0v13"/></svg><span id="dockT">EPUB reader</span><button id="wRestore">Restore</button></div>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/msal-browser.min.js"></script>
+<script src="config.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const GAP=48;
+let zip=null,book=null,cur=0,page=0,pages=1,urls={},key='';
+const prefs=load('epubPrefs')||{fs:19,font:'serif',paper:'paper'};
+
+function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function msg(t){$('#msg').textContent=t}
+function dirOf(p){return p.includes('/')?p.slice(0,p.lastIndexOf('/')+1):''}
+function dec(s){try{return decodeURIComponent(s)}catch(e){return s}}
+function resolve(base,rel){
+  rel=dec(rel.split('#')[0]);if(!rel)return base;
+  const out=[];for(const x of (dirOf(base)+rel).split('/')){if(x==='..')out.pop();else if(x&&x!=='.')out.push(x)}
+  return out.join('/');
+}
+function file(p){return zip.file(p)||zip.file(dec(p))||Object.values(zip.files).find(f=>f.name.toLowerCase()===p.toLowerCase())}
+async function text(p){const f=file(p);if(!f)throw new Error('Missing '+p);return f.async('string')}
+function xml(s,type){return new DOMParser().parseFromString(s,type||'application/xml')}
+const tags=(n,t)=>Array.from(n.getElementsByTagNameNS('*',t));
+async function blobUrl(p){
+  if(urls[p])return urls[p];const f=file(p);if(!f)return '';
+  const ext=p.split('.').pop().toLowerCase();
+  const mime={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp'}[ext]||'application/octet-stream';
+  return urls[p]=URL.createObjectURL(new Blob([await f.async('arraybuffer')],{type:mime}));
+}
+
+/* ---------- open a book ---------- */
+/* mode: 'file' = add/refresh in library, 'lib' = opened from library, 'sample' = not stored */
+async function openBook(data,mode='file'){
+  try{
+    msg('Opening…');
+    Object.values(urls).forEach(URL.revokeObjectURL);urls={};
+    const buf=data instanceof ArrayBuffer?data:await data.arrayBuffer();
+    zip=await JSZip.loadAsync(buf);
+    const cont=xml(await text('META-INF/container.xml'));
+    const opfPath=tags(cont,'rootfile')[0].getAttribute('full-path');
+    const opf=xml(await text(opfPath));
+    const items={};
+    for(const it of tags(opf,'item'))items[it.getAttribute('id')]={path:resolve(opfPath,it.getAttribute('href')),type:it.getAttribute('media-type')||'',props:it.getAttribute('properties')||''};
+    const spineEl=tags(opf,'spine')[0];
+    const spine=tags(opf,'itemref').filter(r=>r.getAttribute('linear')!=='no').map(r=>items[r.getAttribute('idref')]?.path).filter(Boolean);
+    if(!spine.length)throw new Error('No chapters found');
+    const title=(tags(opf,'title')[0]?.textContent||'Untitled').trim();
+    const author=(tags(opf,'creator')[0]?.textContent||'').trim();
+    let toc=[];
+    const nav=Object.values(items).find(i=>i.props.split(' ').includes('nav'));
+    const ncx=items[spineEl?.getAttribute('toc')]||Object.values(items).find(i=>i.type==='application/x-dtbncx+xml');
+    if(nav){
+      const d=xml(await text(nav.path),'text/html');
+      const n=Array.from(d.querySelectorAll('nav')).find(x=>/toc/.test(x.getAttribute('epub:type')||''))||d.querySelector('nav');
+      if(n)for(const a of n.querySelectorAll('a[href]')){let lv=0,p=a;while((p=p.parentElement)&&p!==n)if(p.tagName==='OL'||p.tagName==='UL')lv++;toc.push({label:a.textContent.trim(),href:resolve(nav.path,a.getAttribute('href')),hash:a.getAttribute('href').split('#')[1]||'',lv:Math.max(0,lv-1)})}
+    }
+    if(!toc.length&&ncx){
+      const d=xml(await text(ncx.path));
+      const walk=(el,lv)=>{for(const np of Array.from(el.children).filter(c=>c.localName==='navPoint')){const src=tags(np,'content')[0]?.getAttribute('src')||'';toc.push({label:(tags(np,'text')[0]?.textContent||'').trim(),href:resolve(ncx.path,src),hash:src.split('#')[1]||'',lv});walk(np,lv+1)}};
+      const map=tags(d,'navMap')[0];if(map)walk(map,0);
+    }
+    if(!toc.length)toc=spine.map((p,i)=>({label:'Section '+(i+1),href:p,hash:'',lv:0}));
+    book={title,author,spine,toc};
+    key=mode==='sample'?'':'epubPos:'+title+'|'+author;
+    $('#title').innerHTML='';$('#title').append(title);
+    if(author){const s=document.createElement('small');s.textContent=author;$('#title').append(s)}
+    document.title=title;$('#wtitle').textContent=$('#dockT').textContent=title+(author?' · '+author:'');
+    buildToc();
+    $('#drop').classList.add('hide');msg('');$('#libMsg').textContent='';
+    if(mode!=='sample'){
+      save('epubLastKey',key);save('epubLastT',Date.now());
+      const old=await idbGet('books',key);
+      let cover=old?.cover||null;
+      if(mode==='file'||!old){
+        let ci=Object.values(items).find(i=>i.props.split(' ').includes('cover-image'));
+        if(!ci){const m=tags(opf,'meta').find(m=>m.getAttribute('name')==='cover');if(m)ci=items[m.getAttribute('content')]}
+        if(!ci)ci=Object.values(items).find(i=>/^image\//.test(i.type)&&/cover/i.test(i.path));
+        if(ci&&/^image\//.test(ci.type)&&file(ci.path))cover=new Blob([await file(ci.path).async('arraybuffer')],{type:ci.type});
+      }
+      const ok=await putBook({key,title,author,n:spine.length,cover,data:buf,added:old?.added||Date.now(),opened:Date.now(),od:odPending||old?.od||cloud.odOf(key)||null});odPending=null;cloud.dirty();
+      if(!ok)$('#libMsg').textContent='This book could not be saved to the library (browser storage may be full or blocked).';
+    }
+    const pos=key?load(key):null;
+    await render(pos&&pos.c<spine.length?pos.c:0,pos?pos.f:0);
+  }catch(e){console.error(e);$('#drop').classList.remove('hide');msg('Could not open this file: '+e.message)}
+}
+
+/* ---------- render a chapter ---------- */
+async function render(i,at,hash){
+  cur=i;const path=book.spine[i];
+  const src=await text(path);
+  let d=xml(src,'application/xhtml+xml');
+  if(d.getElementsByTagName('parsererror').length)d=xml(src,'text/html');
+  const body=d.body||tags(d,'body')[0];
+  body.querySelectorAll('script,style,link,iframe,object,embed,form,meta').forEach(n=>n.remove());
+  for(const el of body.querySelectorAll('*')){
+    for(const a of Array.from(el.attributes))if(/^on/i.test(a.name)||a.name==='style')el.removeAttribute(a.name);
+  }
+  for(const img of body.querySelectorAll('img')){const s=img.getAttribute('src');if(s)img.setAttribute('src',await blobUrl(resolve(path,s)))}
+  for(const im of tags(body,'image')){const XL='http://www.w3.org/1999/xlink';const s=im.getAttributeNS(XL,'href')||im.getAttribute('href');if(s){const u=await blobUrl(resolve(path,s));im.setAttributeNS(XL,'href',u);im.setAttribute('href',u)}}
+  for(const a of body.querySelectorAll('a[href]')){const h=a.getAttribute('href');if(/^[a-z]+:/i.test(h)){a.target='_blank';a.rel='noopener'}else{a.dataset.go=resolve(path,h);a.dataset.hash=h.split('#')[1]||'';a.setAttribute('href','#')}}
+  const c=$('#content');
+  c.replaceChildren(...Array.from(body.childNodes).map(n=>document.importNode(n,true)));
+  layout(at,hash);
+  c.querySelectorAll('img').forEach(im=>{if(!im.complete)im.addEventListener('load',()=>layout(page/pages),{once:true})});
+  markToc();
+}
+
+function layout(frac,hash){
+  const v=$('#view'),c=$('#content');
+  const w=v.clientWidth,h=v.clientHeight;
+  c.style.setProperty('--h',h+'px');
+  c.style.columnWidth=w+'px';c.style.columnGap=GAP+'px';c.style.width=w+'px';
+  c.style.transition='none';
+  pages=Math.max(1,Math.round((c.scrollWidth+GAP)/(w+GAP)));
+  if(hash){const t=c.querySelector('[id="'+CSS.escape(hash)+'"]');if(t)page=Math.floor(t.offsetLeft/(w+GAP))}
+  else if(frac==='end')page=pages-1;
+  else page=Math.min(pages-1,Math.round((frac||0)*pages));
+  show();
+  requestAnimationFrame(()=>c.style.transition='');
+}
+function show(){
+  const w=$('#view').clientWidth;
+  $('#content').style.transform='translateX('+(-page*(w+GAP))+'px)';
+  $('#pg').textContent=(page+1)+' / '+pages;
+  $('#chap').textContent='Ch. '+(cur+1)+' of '+book.spine.length;
+  $('#prog').style.width=((cur+(page+1)/pages)/book.spine.length*100)+'%';
+  if(key){save(key,{c:cur,f:page/pages,n:book.spine.length,pr:(cur+(page+1)/pages)/book.spine.length,t:Date.now()});cloud.dirty()}
+}
+async function next(){if(!book)return;if(page<pages-1){page++;show()}else if(cur<book.spine.length-1)await render(cur+1,0)}
+async function prev(){if(!book)return;if(page>0){page--;show()}else if(cur>0)await render(cur-1,'end')}
+
+/* ---------- contents ---------- */
+function buildToc(){
+  const t=$('#toc');t.innerHTML='';
+  book.toc.forEach((x,i)=>{const b=document.createElement('button');b.textContent=x.label||'—';b.style.paddingInlineStart=(12+x.lv*16)+'px';b.dataset.i=i;t.append(b)});
+}
+function markToc(){
+  const p=book.spine[cur];let on=null;
+  $('#toc').querySelectorAll('button').forEach(b=>{b.classList.remove('on');if(!on&&book.toc[b.dataset.i].href===p)on=b});
+  if(on)on.classList.add('on');
+}
+async function go(href,hash){const i=book.spine.indexOf(href);if(i<0)return;closeAll();await render(i,0,hash)}
+
+/* ---------- settings ---------- */
+function applyPrefs(){
+  document.documentElement.style.setProperty('--fs',prefs.fs+'px');
+  $('#content').style.setProperty('--fs',prefs.fs+'px');
+  $('#fsVal').textContent=prefs.fs;
+  document.body.classList.toggle('sans',prefs.font==='sans');
+  document.body.classList.toggle('sepia',prefs.paper==='sepia');
+  document.body.classList.toggle('night',prefs.paper==='night');
+  document.querySelectorAll('[data-font]').forEach(b=>b.classList.toggle('on',b.dataset.font===prefs.font));
+  document.querySelectorAll('[data-paper]').forEach(b=>b.classList.toggle('on',b.dataset.paper===prefs.paper));
+  save('epubPrefs',prefs);
+  if(book)layout(page/pages);
+}
+
+/* ---------- library storage (IndexedDB) ---------- */
+let dbp=null;
+function idb(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('epubReader',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
+function req(store,mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q.result===undefined?true:q.result);t.onerror=t.onabort=()=>rej(t.error)}))}
+const idbGet=(s,k)=>req(s,'readonly',o=>o.get(k)).then(r=>r===true?null:r).catch(()=>null);
+const allBooks=()=>req('books','readonly',o=>o.getAll()).then(r=>Array.isArray(r)?r:[]).catch(()=>[]);
+const putBook=r=>req('books','readwrite',o=>o.put(r)).then(()=>true).catch(()=>false);
+const delBook=k=>req('books','readwrite',o=>o.delete(k)).catch(()=>{});
+
+/* ---------- library view ---------- */
+let covUrls=[];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function progressOf(r){const p=load(r.key);if(!p)return 0;const v=p.pr!=null?p.pr:(p.c+(p.f||0))/(p.n||r.n||1);return Math.max(0,Math.min(1,v))}
+function ago(t){const m=(Date.now()-t)/6e4;if(m<1)return 'just now';if(m<60)return Math.floor(m)+' min ago';const h=m/60;if(h<24)return Math.floor(h)+' h ago';const d=Math.floor(h/24);if(d<30)return d+(d<2?' day':' days')+' ago';return new Date(t).toLocaleDateString()}
+const hues=['#1b3470','#5a2a6e','#0f5b55','#7a3b1d','#2d4a1e','#6b1f3a'];
+async function showHome(){
+  const local=await allBooks(),have=new Set(local.map(r=>r.key));
+  const list=local.concat(cloud.only(have)).sort((a,b)=>b.opened-a.opened);
+  cloud.status();
+  const d=$('#drop');d.classList.remove('hide');d.classList.toggle('has',list.length>0);
+  covUrls.forEach(URL.revokeObjectURL);covUrls=[];
+  const fin=list.filter(r=>progressOf(r)>=.995).length,started=list.filter(r=>{const p=progressOf(r);return p>0&&p<.995}).length;
+  $('#libSum').textContent=list.length+(list.length===1?' book':' books')+' · '+started+' in progress · '+fin+' finished';
+  $('#grid').innerHTML=list.map((r,i)=>{
+    const p=progressOf(r),pc=Math.round(p*100),done=p>=.995;
+    let cv;if(r.cover){const u=URL.createObjectURL(r.cover);covUrls.push(u);cv='<img src="'+u+'" alt="">'}else cv='<div class="ph" style="background:'+hues[i%hues.length]+';width:100%;height:100%;display:grid;place-items:center">'+esc(r.title)+'</div>';
+    return '<div class="card'+(book&&key===r.key?' now':'')+(r.cloud?' cloud':'')+'"><button class="rm" data-rm="'+esc(r.key)+'" aria-label="Remove '+esc(r.title)+' from library">✕</button>'+
+      '<button class="open" data-key="'+esc(r.key)+'"><div class="cv">'+cv+'</div>'+
+      '<div class="nm">'+esc(r.title)+'</div>'+(r.author?'<div class="au">'+esc(r.author)+'</div>':'')+
+      '<div class="pb"><i class="'+(done?'done':'')+'" style="width:'+pc+'%"></i></div>'+
+      '<div class="meta"><b>'+(done?'Finished':pc+'%')+'</b><span>'+(r.cloud?'In OneDrive':p>0?ago(r.opened):'Not started')+'</span></div></button></div>';
+  }).join('');
+}
+async function openFromLib(k){const r=await idbGet('books',k);if(r)return openBook(r.data,'lib');const c=cloud.meta(k);if(c&&c.od)cloud.download(c.od,c.title)}
+async function removeBook(k){await delBook(k);cloud.gone(k);try{localStorage.removeItem(k);if(load('epubLastKey')===k)localStorage.removeItem('epubLastKey')}catch(e){}showHome()}
+
+/* ---------- sample book ---------- */
+async function sample(){
+  const z=new JSZip();
+  z.file('mimetype','application/epub+zip');
+  z.file('META-INF/container.xml','<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
+  const ch=[
+    ['Welcome','<p>This little book was made inside the reader so you can try it before opening one of your own.</p><p>Tap the right side of the page, press the right arrow key, or swipe left to turn the page. Go back with the left side, the left arrow key, or a swipe right.</p><p>Everything happens in your browser. Your book is never uploaded anywhere.</p>'],
+    ['Finding your way','<p>The button at the top left opens the contents. Pick any chapter to jump straight to it.</p><p>The bar at the bottom shows how far you are through the whole book, with the chapter and page beside it.</p>'+'<p>Longer chapters flow across several pages. The page count changes when you change the text size, because more or fewer words fit on each page.</p>'.repeat(4)],
+    ['Making it comfortable','<p>The <b>Aa</b> button at the top right sets the text size, switches between serif and sans type, and changes the page between paper, sepia and night.</p><p>Your choices are kept for next time, and so is your place in each book.</p><blockquote>Close the page and come back later: the reader opens your last book where you left off.</blockquote>'],
+  ];
+  ch.forEach(([t,b],i)=>z.file('OEBPS/c'+i+'.xhtml','<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>'+t+'</title></head><body><h1>'+t+'</h1>'+b+'</body></html>'));
+  z.file('OEBPS/nav.xhtml','<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>'+ch.map((c,i)=>'<li><a href="c'+i+'.xhtml">'+c[0]+'</a></li>').join('')+'</ol></nav></body></html>');
+  z.file('OEBPS/content.opf','<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A Short Guide to This Reader</dc:title><dc:creator>Sample book</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'+ch.map((c,i)=>'<item id="c'+i+'" href="c'+i+'.xhtml" media-type="application/xhtml+xml"/>').join('')+'</manifest><spine>'+ch.map((c,i)=>'<itemref idref="c'+i+'"/>').join('')+'</spine></package>');
+  openBook(await z.generateAsync({type:'arraybuffer'}),'sample');
+}
+
+/* ---------- events ---------- */
+function closeAll(){$('#odPanel').classList.remove('open');$('#tocPanel').classList.remove('open');$('#settings').classList.remove('open');$('#shade').classList.remove('open')}
+async function addFiles(fs){
+  fs=Array.from(fs).filter(f=>/\.epub$/i.test(f.name)||f.type==='application/epub+zip');
+  if(!fs.length)return;
+  if(fs.length===1)return openBook(fs[0]);
+  for(const f of fs){$('#libMsg').textContent='Adding '+f.name+'…';await openBook(f)}
+  $('#libMsg').textContent='';showHome();
+}
+const pick=e=>{addFiles(e.target.files);e.target.value=''};
+$('#file').addEventListener('change',pick);$('#file2').addEventListener('change',pick);$('#file3').addEventListener('change',pick);
+$('#sample').addEventListener('click',sample);$('#sample2').addEventListener('click',sample);
+$('#libBtn').addEventListener('click',()=>{closeAll();const d=$('#drop');if(book&&!d.classList.contains('hide'))d.classList.add('hide');else showHome()});
+$('#grid').addEventListener('click',e=>{
+  const rm=e.target.closest('[data-rm]');
+  if(rm){if(rm.classList.contains('sure'))removeBook(rm.dataset.rm);else{rm.classList.add('sure');rm.textContent='Remove?';setTimeout(()=>{if(rm.isConnected){rm.classList.remove('sure');rm.textContent='✕'}},3000)}return}
+  const o=e.target.closest('[data-key]');if(o)openFromLib(o.dataset.key);
+});
+$('#next').addEventListener('click',next);$('#prev').addEventListener('click',prev);
+$('#tapR').addEventListener('click',next);$('#tapL').addEventListener('click',prev);
+$('#tocBtn').addEventListener('click',()=>{if(!book)return;closeAll();$('#tocPanel').classList.add('open');$('#shade').classList.add('open')});
+$('#tocClose').addEventListener('click',closeAll);$('#shade').addEventListener('click',closeAll);
+$('#toc').addEventListener('click',e=>{const b=e.target.closest('button');if(b){const x=book.toc[b.dataset.i];go(x.href,x.hash)}});
+$('#content').addEventListener('click',e=>{const a=e.target.closest('a[data-go]');if(a){e.preventDefault();go(a.dataset.go,a.dataset.hash)}});
+$('#setBtn').addEventListener('click',e=>{e.stopPropagation();const o=$('#settings').classList.toggle('open');$('#shade').classList.toggle('open',o)});
+$('#fsDown').addEventListener('click',()=>{prefs.fs=Math.max(13,prefs.fs-1);applyPrefs()});
+$('#fsUp').addEventListener('click',()=>{prefs.fs=Math.min(32,prefs.fs+1);applyPrefs()});
+document.querySelectorAll('[data-font]').forEach(b=>b.addEventListener('click',()=>{prefs.font=b.dataset.font;applyPrefs()}));
+document.querySelectorAll('[data-paper]').forEach(b=>b.addEventListener('click',()=>{prefs.paper=b.dataset.paper;applyPrefs()}));
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')closeAll();
+  if(!book||e.target.closest('input'))return;
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();next()}
+  if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();prev()}
+});
+let sx=null;
+$('#main').addEventListener('touchstart',e=>{sx=e.touches[0].clientX},{passive:true});
+$('#main').addEventListener('touchend',e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>50)dx<0?next():prev()});
+const drop=$('#drop');
+['dragenter','dragover'].forEach(t=>addEventListener(t,e=>{e.preventDefault();if(document.body.classList.contains('min'))setMode('float');drop.classList.remove('hide');drop.classList.add('over')}));
+addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.classList.remove('over')});
+addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');addFiles(e.dataTransfer.files)});
+const ro=new ResizeObserver(()=>{if(book)layout(page/pages)});ro.observe($('#view'));
+
+/* ---------- OneDrive: sign-in, browsing, and syncing your place ---------- */
+let odPending=null;
+const cloud=(()=>{
+  const CFG=window.EPUB_CONFIG||{},G='https://graph.microsoft.com/v1.0';
+  const SCOPES=['User.Read','Files.Read','Files.ReadWrite.AppFolder'];
+  const FILE='/me/drive/special/approot:/progress.json:/content';
+  let app=null,acct=null,ready=null,timer=null,busy=false,stack=[];
+  const st=load('epubSync')||{};           // {dirty, at, err}
+  let remote=load('epubCloud')||{books:{}}; // last copy of progress.json, so the library knows cloud books offline
+  const gone=load('epubGone')||{};
+  const keep=()=>save('epubSync',st);
+  function init(){
+    if(ready)return ready;
+    return ready=(async()=>{
+      if(!CFG.clientId||!window.msal)return null;
+      try{
+        app=new msal.PublicClientApplication({auth:{clientId:CFG.clientId,authority:'https://login.microsoftonline.com/common',redirectUri:location.origin+location.pathname},cache:{cacheLocation:'localStorage'}});
+        await app.initialize();
+        const r=await app.handleRedirectPromise().catch(e=>{console.warn(e);return null});
+        acct=r?.account||app.getAllAccounts()[0]||null;
+        if(r&&sessionStorage.getItem('odOpen')){sessionStorage.removeItem('odOpen');setTimeout(openPanel,0)}
+        return app;
+      }catch(e){console.warn(e);return null}
+    })();
+  }
+  async function token(interactive){
+    await init();if(!app)return null;
+    if(!acct){if(interactive){sessionStorage.setItem('odOpen','1');await app.loginRedirect({scopes:SCOPES})}return null}
+    try{return (await app.acquireTokenSilent({scopes:SCOPES,account:acct})).accessToken}
+    catch(e){
+      if(interactive&&navigator.onLine){sessionStorage.setItem('odOpen','1');await app.acquireTokenRedirect({scopes:SCOPES,account:acct})}
+      return null;
+    }
+  }
+  async function g(path,opt={},interactive){
+    const t=await token(interactive);if(!t)throw new Error('signin');
+    const r=await fetch(path.startsWith('http')?path:G+path,{...opt,headers:{Authorization:'Bearer '+t,...(opt.headers||{})}});
+    if(!r.ok&&r.status!==404)throw new Error('OneDrive answered '+r.status);
+    return r;
+  }
+
+  /* --- browsing --- */
+  const om=t=>{$('#odMsg').textContent=t};
+  function openPanel(){
+    closeAll();$('#odPanel').classList.add('open');$('#shade').classList.add('open');
+    if(!CFG.clientId){om('OneDrive is not set up yet. Add your app ID to config.js (see the setup guide).');$('#odSign').hidden=true;$('#odList').innerHTML='';return}
+    if(!navigator.onLine){om('You are offline. Books you already opened are in your library.');return}
+    list();
+  }
+  async function list(){
+    await init();
+    $('#odSign').hidden=!!acct;$('#odOut').hidden=!acct;$('#odUp').disabled=!stack.length;
+    $('#odPath').textContent=['Files'].concat(stack.map(x=>x.name)).join(' / ');
+    if(!acct){om('Sign in to see the books in your OneDrive.');$('#odList').innerHTML='';return}
+    om('Loading…');
+    try{
+      const at=stack.length?'/me/drive/items/'+stack[stack.length-1].id+'/children':'/me/drive/root/children';
+      let url=at+'?$select=id,name,folder,file,size,parentReference&$top=200',items=[];
+      while(url){const j=await (await g(url,{},true)).json();items=items.concat(j.value||[]);url=j['@odata.nextLink']||null}
+      const dirs=items.filter(i=>i.folder).sort((a,b)=>a.name.localeCompare(b.name));
+      const books=items.filter(i=>i.file&&/\.epub$/i.test(i.name)).sort((a,b)=>a.name.localeCompare(b.name));
+      om(dirs.length||books.length?(books.length?books.length+(books.length>1?' books':' book')+' here':'No books in this folder'):'This folder is empty');
+      const fo='<svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+      const bk='<svg class="ic" viewBox="0 0 24 24"><path d="M12 6c-2-1.3-5-2-8-1.6v13c3-.4 6 .3 8 1.6 2-1.3 5-2 8-1.6v-13c-3-.4-6 .3-8 1.6Zm0 0v13"/></svg>';
+      $('#odList').innerHTML=dirs.map(i=>'<button data-dir="'+esc(i.id)+'" data-name="'+esc(i.name)+'">'+fo+'<span>'+esc(i.name)+'</span><span class="sz">'+(i.folder.childCount??'')+'</span></button>').join('')+
+        books.map(i=>'<button data-file="'+esc(i.id)+'" data-drive="'+esc(i.parentReference?.driveId||'')+'" data-name="'+esc(i.name)+'">'+bk+'<span>'+esc(i.name.replace(/\.epub$/i,''))+'</span><span class="sz">'+(i.size/1048576).toFixed(1)+' MB</span></button>').join('');
+    }catch(e){if(e.message!=='signin')om('Could not list your files: '+e.message);else om('Sign in again to continue.')}
+  }
+  async function download(od,name){
+    if(!navigator.onLine){$('#libMsg').textContent='You are offline. Connect to download this book from OneDrive.';om('You are offline.');return}
+    om('Downloading '+(name||'book')+'…');$('#libMsg').textContent='Downloading '+(name||'book')+' from OneDrive…';
+    try{
+      const it=await (await g('/me/drive/items/'+od.id+'?$select=id,name,@microsoft.graph.downloadUrl',{},true)).json();
+      const u=it['@microsoft.graph.downloadUrl'];if(!u)throw new Error('no download link');
+      const buf=await (await fetch(u)).arrayBuffer();
+      odPending={id:od.id,driveId:od.driveId||''};closeAll();$('#libMsg').textContent='';
+      await openBook(buf,'file');
+    }catch(e){const t=e.message==='signin'?'Sign in to OneDrive first.':'Could not download: '+e.message;om(t);$('#libMsg').textContent=t}
+  }
+
+  /* --- syncing your place --- */
+  function dirty(){st.dirty=true;keep();clearTimeout(timer);timer=setTimeout(sync,15000)}
+  function localState(list){
+    const books={};
+    for(const r of list){const p=load(r.key);books[r.key]={title:r.title,author:r.author,opened:r.opened||0,od:r.od||null,pos:p||null}}
+    for(const k in gone)books[k]={...(books[k]||{}),gone:gone[k]};
+    return {v:1,last:{key:load('epubLastKey'),t:load('epubLastT')||0},books};
+  }
+  const tp=p=>p?.t||0;
+  function merge(a,b){
+    const out={v:1,last:tp(b.last)>tp(a.last)?b.last:a.last,books:{}};
+    for(const k of new Set([...Object.keys(a.books||{}),...Object.keys(b.books||{})])){
+      const x=a.books?.[k]||{},y=b.books?.[k]||{};
+      out.books[k]={title:x.title||y.title,author:x.author??y.author,opened:Math.max(x.opened||0,y.opened||0),od:x.od||y.od||null,
+        pos:tp(y.pos)>tp(x.pos)?y.pos:(x.pos||y.pos||null),gone:Math.max(x.gone||0,y.gone||0)||undefined};
+    }
+    return out;
+  }
+  async function sync(){
+    if(busy||!navigator.onLine)return status();
+    await init();if(!acct)return status();
+    busy=true;status('Syncing…');
+    try{
+      const r=await g(FILE);const rem=r.status===404?{v:1,books:{}}:await r.json().catch(()=>({v:1,books:{}}));
+      const list=await allBooks(),loc=localState(list),m=merge(loc,rem);
+      let moved=false;
+      for(const [k,b] of Object.entries(m.books)){
+        if(b.pos&&tp(b.pos)>tp(load(k))){save(k,b.pos);if(book&&k===key)moved=true}
+        if(b.gone&&b.gone>(gone[k]||0)&&b.gone>b.opened){gone[k]=b.gone;if(list.some(x=>x.key===k)){await delBook(k);localStorage.removeItem(k)}}
+      }
+      save('epubGone',gone);
+      const lastChanged=tp(m.last)>(load('epubLastT')||0);
+      if(lastChanged){save('epubLastKey',m.last.key);save('epubLastT',m.last.t)}
+      if(JSON.stringify(m)!==JSON.stringify(rem)){const w=await g(FILE,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)});if(!w.ok)throw new Error('save failed '+w.status)}
+      remote=m;save('epubCloud',m);st.dirty=false;st.at=Date.now();st.err='';keep();
+      if(moved){const p=load(key);await render(p.c<book.spine.length?p.c:0,p.f||0);$('#libMsg').textContent=''}
+      else if(lastChanged&&!book){const r2=await idbGet('books',m.last.key);if(r2)openBook(r2.data,'lib')}
+      if(!$('#drop').classList.contains('hide'))showHome();
+    }catch(e){st.err=e.message==='signin'?'Sign in to OneDrive to sync.':e.message;keep();console.warn(e)}
+    busy=false;status();
+  }
+  function status(t){
+    const el=$('#syncSt');if(!el)return;
+    el.textContent=t||(!CFG.clientId?'':!navigator.onLine?(st.dirty?'Offline · your place will sync when you are back online':'Offline'):
+      !acct?'Not signed in to OneDrive · progress stays on this device':st.err?'Sync problem: '+st.err:st.at?'Synced with OneDrive '+ago(st.at):'');
+  }
+  function only(have){
+    return Object.entries(remote.books||{}).filter(([k,b])=>!have.has(k)&&b.od&&!(b.gone>b.opened)&&!gone[k])
+      .map(([k,b])=>({key:k,title:b.title||'Untitled',author:b.author||'',opened:b.opened||0,n:b.pos?.n||1,cloud:true}));
+  }
+  $('#odList').addEventListener('click',e=>{
+    const d=e.target.closest('[data-dir]');if(d){stack.push({id:d.dataset.dir,name:d.dataset.name});return list()}
+    const f=e.target.closest('[data-file]');if(f)download({id:f.dataset.file,driveId:f.dataset.drive},f.dataset.name);
+  });
+  $('#odUp').addEventListener('click',()=>{stack.pop();list()});
+  $('#odSign').addEventListener('click',()=>token(true).then(()=>list()));
+  $('#odOut').addEventListener('click',async()=>{await init();if(app&&acct){const a=acct;acct=null;app.logoutRedirect({account:a,postLogoutRedirectUri:location.origin+location.pathname})}});
+  $('#odClose').addEventListener('click',closeAll);
+  $('#odBtn').addEventListener('click',openPanel);
+  document.querySelectorAll('[data-od]').forEach(b=>b.addEventListener('click',openPanel));
+  addEventListener('online',()=>{status();sync()});addEventListener('offline',()=>status());
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&st.dirty)sync();if(document.visibilityState==='visible')sync()});
+  return {init,sync,dirty,status,only,download,
+    odOf:k=>remote.books?.[k]?.od||null,meta:k=>remote.books?.[k]||null,
+    gone:k=>{gone[k]=Date.now();save('epubGone',gone);dirty()}};
+})();
+
+// ---- floating window: drag, resize, minimize, maximize ----
+const app=$('#app'),B=document.body,MINW=320,MINH=260;
+let win=load('epubWin')||{};
+function vw(){return innerWidth}function vh(){return innerHeight}
+function fit(){
+  if(!(win.w>0)){win.w=Math.round(Math.min(980,vw()*.82));win.h=Math.round(Math.min(820,vh()*.86))}
+  win.w=Math.max(MINW,Math.min(win.w,vw()));win.h=Math.max(MINH,Math.min(win.h,vh()));
+  if(win.x==null){win.x=(vw()-win.w)/2;win.y=(vh()-win.h)/2}
+  win.x=Math.max(60-win.w,Math.min(win.x,vw()-60));win.y=Math.max(0,Math.min(win.y,vh()-40));
+  Object.assign(app.style,{left:win.x+'px',top:win.y+'px',width:win.w+'px',height:win.h+'px'});
+}
+function setMode(m){
+  if(m!=='min')win.mode=m;win.shown=m;
+  B.classList.toggle('max',m==='max'||(m==='float'&&vw()<640));B.classList.toggle('min',m==='min');
+  const mx=B.classList.contains('max');$('#wMax').title=$('#wMax').ariaLabel=mx?'Restore size':'Maximize';
+  $('#wMax').innerHTML=mx?'<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="8" width="11" height="11" rx="1.5"/><path d="M8 8V5h11v11h-3"/></svg>':'<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>';
+  fit();save('epubWin',win);if(m==='min')$('#wRestore').focus();
+}
+$('#wMin').addEventListener('click',()=>{closeAll();setMode('min')});
+$('#wMax').addEventListener('click',()=>setMode(B.classList.contains('max')&&vw()>=640?'float':'max'));
+$('#wRestore').addEventListener('click',()=>setMode(win.mode==='max'?'max':'float'));
+$('#wbar').addEventListener('dblclick',e=>{if(!e.target.closest('button'))$('#wMax').click()});
+function drag(e,d){
+  if(B.classList.contains('max')||e.button>0)return;
+  e.preventDefault();const t=e.currentTarget;t.setPointerCapture(e.pointerId);B.classList.add('moving');
+  B.style.cursor=getComputedStyle(t).cursor;
+  const s={px:e.clientX,py:e.clientY,x:win.x,y:win.y,w:win.w,h:win.h};
+  const mv=ev=>{
+    const dx=ev.clientX-s.px,dy=ev.clientY-s.py;
+    if(!d){win.x=s.x+dx;win.y=s.y+dy}
+    else{
+      if(d.includes('e'))win.w=Math.max(MINW,s.w+dx);
+      if(d.includes('s'))win.h=Math.max(MINH,s.h+dy);
+      if(d.includes('w')){win.w=Math.max(MINW,s.w-dx);win.x=s.x+s.w-win.w}
+      if(d.includes('n')){win.h=Math.max(MINH,s.h-dy);win.y=s.y+s.h-win.h}
+    }
+    Object.assign(app.style,{left:win.x+'px',top:win.y+'px',width:win.w+'px',height:win.h+'px'});
+  };
+  const up=()=>{t.removeEventListener('pointermove',mv);t.removeEventListener('pointerup',up);t.removeEventListener('pointercancel',up);B.classList.remove('moving');B.style.cursor='';fit();save('epubWin',win)};
+  t.addEventListener('pointermove',mv);t.addEventListener('pointerup',up);t.addEventListener('pointercancel',up);
+}
+$('#wbar').addEventListener('pointerdown',e=>{if(!e.target.closest('button'))drag(e)});
+document.querySelectorAll('.rz').forEach(r=>r.addEventListener('pointerdown',e=>drag(e,r.dataset.d)));
+addEventListener('resize',()=>{setMode(win.shown||'float')});
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone){B.classList.add('pwa');win.shown=win.mode='max'}
+setMode(win.shown||win.mode||'float');
+
+applyPrefs();
+(async()=>{
+  const list=await allBooks();
+  if(!list.length){const old=await idbGet('b','last');if(old){msg('Opening your last book…');await openBook(old,'file');req('b','readwrite',o=>o.delete('last')).catch(()=>{});return}}
+  const lk=load('epubLastKey'),r=list.find(x=>x.key===lk);
+  if(r){msg('Opening your last book…');await openBook(r.data,'lib')}else await showHome();
+  cloud.sync();
+})();
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn(e));
+}
+</script>
+</body>
+</html>
