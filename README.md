@@ -10,6 +10,10 @@ This repository holds two versions:
 An installable web app for reading EPUB books on phone, PC and iPad.
 
 - Open books from this device or from your OneDrive.
+- Contents you can search (or type a chapter number), a progress bar you can drag to jump anywhere,
+  bookmarks, highlights with notes, and search inside the book.
+- Tap the left/right side to turn pages (or use arrows, swipe, mouse wheel); tap the middle to hide the bars.
+- Text size, typeface, line spacing, margins and six page colours.
 - Every book you open is kept on the device, so it reads offline.
 - Your place (book, chapter, page) is saved in your OneDrive, in the app's own folder
   (`Apps/<app name>/progress.json`). When a device is offline it keeps your place
