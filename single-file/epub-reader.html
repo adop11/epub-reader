@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EPUB reader</title>
 <meta name="claude:search" content="A browser EPUB reader app. Open or drop an .epub ebook and read it page by page, with a table of contents you can search, a progress bar you can drag to jump, bookmarks, highlights and notes, search inside the book, and text size, spacing, margin and page colour settings. A library screen shows each book as a cover card with its progress; like a Kindle-style reading app.">
@@ -439,13 +440,19 @@ async function render(i,at,hash){
   let d=xml(src,'application/xhtml+xml');
   if(d.getElementsByTagName('parsererror').length)d=xml(src,'text/html');
   const body=d.body||tags(d,'body')[0];
-  body.querySelectorAll('script,style,link,iframe,object,embed,form,meta').forEach(n=>n.remove());
+  // books are untrusted: drop anything that could run code, load outside content or track you
+  body.querySelectorAll('script,style,link,iframe,frame,frameset,object,embed,applet,portal,form,input,button,textarea,select,meta,base,audio,video,source,track,animate,set,animateMotion,animateTransform,foreignObject').forEach(n=>n.remove());
+  const bad=v=>/^(javascript|vbscript|data:text\/html|data:image\/svg)/i.test(String(v).replace(/[\s\u0000-\u001f]/g,''));
   for(const el of body.querySelectorAll('*')){
-    for(const a of Array.from(el.attributes))if(/^on/i.test(a.name)||a.name==='style')el.removeAttribute(a.name);
+    for(const a of Array.from(el.attributes)){
+      const n=a.name.toLowerCase();
+      if(/^on/.test(n)||['style','srcset','formaction','action','ping','background','poster','lowsrc','dynsrc'].includes(n)||bad(a.value))el.removeAttribute(a.name);
+      else if((n==='href'||n==='xlink:href'||n==='src')&&el.localName!=='a'&&/^[a-z][a-z0-9+.-]*:/i.test(a.value.trim()))el.removeAttribute(a.name);
+    }
   }
   for(const img of body.querySelectorAll('img')){const s=img.getAttribute('src');if(s)img.setAttribute('src',await blobUrl(resolve(path,s)))}
   for(const im of tags(body,'image')){const XL='http://www.w3.org/1999/xlink';const s=im.getAttributeNS(XL,'href')||im.getAttribute('href');if(s){const u=await blobUrl(resolve(path,s));im.setAttributeNS(XL,'href',u);im.setAttribute('href',u)}}
-  for(const a of body.querySelectorAll('a[href]')){const h=a.getAttribute('href');if(/^[a-z]+:/i.test(h)){a.target='_blank';a.rel='noopener'}else{a.dataset.go=resolve(path,h);a.dataset.hash=h.split('#')[1]||'';a.setAttribute('href','#')}}
+  for(const a of body.querySelectorAll('a[href]')){const h=a.getAttribute('href');if(/^[a-z][a-z0-9+.-]*:/i.test(h)){if(/^(https?|mailto):/i.test(h)){a.target='_blank';a.rel='noopener noreferrer'}else a.removeAttribute('href')}else{a.dataset.go=resolve(path,h);a.dataset.hash=h.split('#')[1]||'';a.setAttribute('href','#')}}
   const c=$('#content');
   c.replaceChildren(...Array.from(body.childNodes).map(n=>document.importNode(n,true)));
   for(const h of marks.hl)if(h.c===i)wrapText(c,h.text,h.occ||0,'hl '+(h.color||'y'),h.id);
