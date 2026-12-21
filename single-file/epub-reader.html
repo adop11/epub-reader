@@ -249,6 +249,7 @@ async function blobUrl(p){
 /* ---------- open a book ---------- */
 /* mode: 'file' = add/refresh in library, 'lib' = opened from library, 'sample' = not stored */
 async function openBook(data,mode='file'){
+  openSeq++;
   try{
     msg('Opening…');
     Object.values(urls).forEach(URL.revokeObjectURL);urls={};
@@ -295,7 +296,8 @@ async function openBook(data,mode='file'){
         if(!ci)ci=Object.values(items).find(i=>/^image\//.test(i.type)&&/cover/i.test(i.path));
         if(ci&&/^image\//.test(ci.type)&&file(ci.path))cover=new Blob([await file(ci.path).async('arraybuffer')],{type:ci.type});
       }
-      const ok=await putBook({key,title,author,n:spine.length,cover,data:buf,added:old?.added||Date.now(),opened:Date.now()});
+      const fileOk=(mode==='file'||!old||!(await getFile(key)))?await putFile(key,buf):true;
+      const ok=fileOk&&await putBook({key,title,author,n:spine.length,cover,added:old?.added||Date.now(),opened:Date.now()});
       if(!ok)$('#libMsg').textContent='This book could not be saved to the library (browser storage may be full or blocked).';
     }
     const pos=load(key);
@@ -376,12 +378,14 @@ function applyPrefs(){
 
 /* ---------- library storage (IndexedDB) ---------- */
 let dbp=null;
-function idb(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('epubReader',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
+function idb(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('epubReader',3);r.onupgradeneeded=()=>{const d=r.result,tx=r.transaction;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('files')){const f=d.createObjectStore('files');tx.objectStore('books').openCursor().onsuccess=e=>{const c=e.target.result;if(!c)return;const v=c.value;if(v.data){f.put(v.data,v.key);delete v.data;c.update(v)}c.continue()}}};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
 function req(store,mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q.result===undefined?true:q.result);t.onerror=t.onabort=()=>rej(t.error)}))}
 const idbGet=(s,k)=>req(s,'readonly',o=>o.get(k)).then(r=>r===true?null:r).catch(()=>null);
 const allBooks=()=>req('books','readonly',o=>o.getAll()).then(r=>Array.isArray(r)?r:[]).catch(()=>[]);
 const putBook=r=>req('books','readwrite',o=>o.put(r)).then(()=>true).catch(()=>false);
-const delBook=k=>req('books','readwrite',o=>o.delete(k)).catch(()=>{});
+const putFile=(k,buf)=>req('files','readwrite',o=>o.put(buf,k)).then(()=>true).catch(()=>false);
+const getFile=k=>idbGet('files',k);
+const delBook=k=>Promise.all([req('books','readwrite',o=>o.delete(k)).catch(()=>{}),req('files','readwrite',o=>o.delete(k)).catch(()=>{})]);
 
 /* ---------- library view ---------- */
 let covUrls=[];
@@ -389,9 +393,12 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 function progressOf(r){const p=load(r.key);if(!p)return 0;const v=p.pr!=null?p.pr:(p.c+(p.f||0))/(p.n||r.n||1);return Math.max(0,Math.min(1,v))}
 function ago(t){const m=(Date.now()-t)/6e4;if(m<1)return 'just now';if(m<60)return Math.floor(m)+' min ago';const h=m/60;if(h<24)return Math.floor(h)+' h ago';const d=Math.floor(h/24);if(d<30)return d+(d<2?' day':' days')+' ago';return new Date(t).toLocaleDateString()}
 const hues=['#1b3470','#5a2a6e','#0f5b55','#7a3b1d','#2d4a1e','#6b1f3a'];
+let openSeq=0;
 async function showHome(){
+  const seq=openSeq;
   if(!book){document.body.classList.add('home');$('#title').innerHTML='Your library'}
   const list=(await allBooks()).sort((a,b)=>b.opened-a.opened);
+  if(seq!==openSeq)return;
   const d=$('#drop');d.classList.remove('hide');d.classList.toggle('has',list.length>0);
   covUrls.forEach(URL.revokeObjectURL);covUrls=[];
   const fin=list.filter(r=>progressOf(r)>=.995).length,started=list.filter(r=>{const p=progressOf(r);return p>0&&p<.995}).length;
@@ -407,7 +414,7 @@ async function showHome(){
   }).join('');
 }
 async function openFromLib(k){
-  $('#libMsg').textContent='';const r=await idbGet('books',k);if(r)openBook(r.data,'lib')}
+  $('#libMsg').textContent='';const f=await getFile(k);if(f)return openBook(f,'lib')}
 async function removeBook(k){await delBook(k);try{localStorage.removeItem(k);if(load('epubLastKey')===k)localStorage.removeItem('epubLastKey')}catch(e){}showHome()}
 
 /* ---------- sample book ---------- */
