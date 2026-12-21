@@ -1,6 +1,6 @@
 // Keeps the reader working offline. Books themselves live in IndexedDB.
 // Change VERSION whenever you publish new files so devices pick them up.
-const VERSION = 'epub-reader-v8';
+const VERSION = 'epub-reader-v10';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest',
   'vendor/jszip.min.js', 'vendor/msal-browser.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

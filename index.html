@@ -36,6 +36,20 @@ body{background:radial-gradient(1200px 700px at 20% 0%,#1d3473 0%,#0b1431 60%) f
 body.max #app{left:0!important;top:0!important;width:100vw!important;height:100dvh!important;border-radius:0;box-shadow:none}
 body.min #app{display:none}
 body.home footer{display:none}
+#ovl{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#0b1431d9;color:#f3f5fb;padding:24px;text-align:center}
+#ovl[hidden]{display:none}
+#ovl .box{max-width:30em;display:grid;justify-items:center;gap:12px}
+#ovl p{margin:0;font:600 16px/1.45 Figtree,sans-serif;white-space:pre-line}
+#ovl .spin{width:38px;height:38px;border-radius:50%;border:4px solid #ffffff33;border-top-color:#4f8bff;animation:spin .8s linear infinite}
+#ovl.err .spin{display:none}
+#ovl.err p{color:#ffd27a}
+@keyframes spin{to{transform:rotate(1turn)}}
+#ovl .bar{width:min(320px,70vw);height:6px;border-radius:3px;background:#ffffff26;overflow:hidden;display:none}
+#ovl .bar.on{display:block}
+#ovl .bar i{display:block;height:100%;width:0;background:#4f8bff;transition:width .15s}
+#ovl .btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#ovl .btns button{background:#2f6bff;color:#fff;font-weight:600;padding:0 18px}
+#ovl .btns button.g{background:none;border:1px solid #ffffff55}
 body.home #tocBtn{display:none}
 .card.busy{cursor:progress}.card.busy .cv{opacity:.55}
 body.moving,body.moving *{user-select:none!important;cursor:inherit}
@@ -221,6 +235,7 @@ footer span{white-space:nowrap}
 #shade.open{display:block}
 </style>
 <div id="shade"></div>
+<div id="ovl" role="status" aria-live="polite" hidden><div class="box"><div class="spin" aria-hidden="true"></div><p id="ovlT"></p><div class="bar"><i id="ovlB"></i></div><div class="btns" id="ovlBtns"></div></div></div>
 <nav class="panel" id="tocPanel" aria-label="Contents">
   <h2>Contents <button id="tocClose" aria-label="Close">✕</button></h2>
   <div id="toc"></div>
@@ -280,11 +295,12 @@ async function blobUrl(p){
 /* ---------- open a book ---------- */
 /* mode: 'file' = add/refresh in library, 'lib' = opened from library, 'sample' = not stored */
 async function openBook(data,mode='file'){
-  openSeq++;
+  openSeq++;laidOut=false;
   try{
-    msg('Opening…');
+    busy('Opening book…');
     Object.values(urls).forEach(URL.revokeObjectURL);urls={};
     const buf=data instanceof ArrayBuffer?data:await data.arrayBuffer();
+    busy('Unpacking book ('+mb(buf.byteLength)+')…');
     zip=await JSZip.loadAsync(buf);
     const cont=xml(await text('META-INF/container.xml'));
     const opfPath=tags(cont,'rootfile')[0].getAttribute('full-path');
@@ -327,13 +343,16 @@ async function openBook(data,mode='file'){
         if(!ci)ci=Object.values(items).find(i=>/^image\//.test(i.type)&&/cover/i.test(i.path));
         if(ci&&/^image\//.test(ci.type)&&file(ci.path))cover=new Blob([await file(ci.path).async('arraybuffer')],{type:ci.type});
       }
+      busy('Saving to your library…');
       const fileOk=(mode==='file'||!old||!(await getFile(key)))?await putFile(key,buf):true;
       const ok=fileOk&&await putBook({key,title,author,n:spine.length,cover,added:old?.added||Date.now(),opened:Date.now(),od:odPending||old?.od||cloud.odOf(key)||null});odPending=null;cloud.dirty();
       if(!ok)$('#libMsg').textContent='This book could not be saved to the library (browser storage may be full or blocked).';
     }
+    busy('Preparing pages…');
     const pos=key?load(key):null;
     await render(pos&&pos.c<spine.length?pos.c:0,pos?pos.f:0);
-  }catch(e){console.error(e);$('#drop').classList.remove('hide');msg('Could not open this file: '+e.message)}
+    busy(false);
+  }catch(e){console.error(e);busy(false);$('#drop').classList.remove('hide');msg('');fail('Could not open this book:\n'+(e.message||e))}
 }
 
 /* ---------- render a chapter ---------- */
@@ -352,7 +371,7 @@ async function render(i,at,hash){
   for(const a of body.querySelectorAll('a[href]')){const h=a.getAttribute('href');if(/^[a-z]+:/i.test(h)){a.target='_blank';a.rel='noopener'}else{a.dataset.go=resolve(path,h);a.dataset.hash=h.split('#')[1]||'';a.setAttribute('href','#')}}
   const c=$('#content');
   c.replaceChildren(...Array.from(body.childNodes).map(n=>document.importNode(n,true)));
-  layout(at,hash);
+  layout(at,hash);laidOut=true;
   c.querySelectorAll('img').forEach(im=>{if(!im.complete)im.addEventListener('load',()=>layout(page/pages),{once:true})});
   markToc();
 }
@@ -409,19 +428,44 @@ function applyPrefs(){
 
 /* ---------- library storage (IndexedDB) ---------- */
 let dbp=null;
-function idb(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('epubReader',3);r.onupgradeneeded=()=>{const d=r.result,tx=r.transaction;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('files')){const f=d.createObjectStore('files');tx.objectStore('books').openCursor().onsuccess=e=>{const c=e.target.result;if(!c)return;const v=c.value;if(v.data){f.put(v.data,v.key);delete v.data;c.update(v)}c.continue()}}};r.onsuccess=()=>{const d=r.result;d.onversionchange=()=>{d.close();location.reload()};blockedNote(false);res(d)};r.onerror=()=>rej(r.error);r.onblocked=()=>blockedNote(true)}))}
+function idb(){return dbp||(dbp=new Promise((res,rej)=>{
+  let r;try{r=indexedDB.open('epubReader',3)}catch(e){dbp=null;return rej(e)}
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('files'))d.createObjectStore('files')};
+  r.onsuccess=()=>{const d=r.result;d.onversionchange=()=>{d.close();location.reload()};blockedNote(false);res(d)};
+  r.onerror=()=>{dbp=null;rej(r.error||new Error('storage is not available'))};
+  r.onblocked=()=>blockedNote(true);
+}))}
 // an older copy of the reader open in another tab or window can hold up a storage update
-function blockedNote(on){
-  const t=on?'Finishing an update of your library. Close any other EPUB reader tabs or app windows, and it will continue by itself.':'';
-  for(const id of ['#msg','#libMsg']){const el=document.querySelector(id);if(el&&(on||el.dataset.blk))el.textContent=t;if(el)el.dataset.blk=on?'1':''}
-}
+function blockedNote(on){if(on)busy('Finishing an update of your library…\nClose any other EPUB reader tabs or app windows, and it will continue by itself.')}
 function req(store,mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q.result===undefined?true:q.result);t.onerror=t.onabort=()=>rej(t.error)}))}
 const idbGet=(s,k)=>req(s,'readonly',o=>o.get(k)).then(r=>r===true?null:r).catch(()=>null);
-const allBooks=()=>req('books','readonly',o=>o.getAll()).then(r=>Array.isArray(r)?r:[]).catch(()=>[]);
+const allBooks=()=>req('books','readonly',o=>o.getAll()).then(r=>(Array.isArray(r)?r:[]).map(({data,...m})=>m));
 const putBook=r=>req('books','readwrite',o=>o.put(r)).then(()=>true).catch(()=>false);
 const putFile=(k,buf)=>req('files','readwrite',o=>o.put(buf,k)).then(()=>true).catch(()=>false);
-const getFile=k=>idbGet('files',k);
+async function getFile(k){
+  const f=await idbGet('files',k);if(f)return f;
+  const r=await idbGet('books',k);if(!r||!r.data)return null;      // saved by an older version: move it to the files store in the background
+  const data=r.data;putFile(k,data).then(ok=>{if(ok){delete r.data;putBook(r)}});
+  return data;
+}
 const delBook=k=>Promise.all([req('books','readwrite',o=>o.delete(k)).catch(()=>{}),req('files','readwrite',o=>o.delete(k)).catch(()=>{})]);
+
+/* ---------- loading and error screen ---------- */
+function busy(t,frac){
+  const o=$('#ovl');
+  if(t===false){if(!o.classList.contains('err'))o.hidden=true;return}
+  o.classList.remove('err');o.hidden=false;$('#ovlT').textContent=t;$('#ovlBtns').innerHTML='';
+  $('#ovlB').parentElement.classList.toggle('on',frac!=null);if(frac!=null)$('#ovlB').style.width=Math.round(frac*100)+'%';
+}
+function fail(t,retry){
+  const o=$('#ovl');o.hidden=false;o.classList.add('err');$('#ovlT').textContent=t;$('#ovlB').parentElement.classList.remove('on');
+  const bs=$('#ovlBtns');bs.innerHTML='';
+  const mk=(label,fn,g)=>{const b=document.createElement('button');b.textContent=label;if(g)b.className='g';b.onclick=()=>{o.classList.remove('err');o.hidden=true;fn&&fn()};bs.append(b)};
+  if(retry)mk('Try again',retry);mk('Close',null,!!retry);bs.querySelector('button').focus();
+}
+const mb=n=>(n/1048576).toFixed(1)+' MB';
+addEventListener('error',e=>{if(e.message&&!/ResizeObserver/.test(e.message))fail('Something went wrong:\n'+e.message)});
+addEventListener('unhandledrejection',e=>{const m=e.reason?.message||String(e.reason||'');if(m)fail('Something went wrong:\n'+m)});
 
 /* ---------- library view ---------- */
 let covUrls=[];
@@ -433,7 +477,11 @@ let openSeq=0;
 async function showHome(){
   const seq=openSeq;
   if(!book){document.body.classList.add('home');$('#title').innerHTML='Your library'}
-  const local=await allBooks(),have=new Set(local.map(r=>r.key));
+  let local;
+  const slow=setTimeout(()=>busy('Loading your library…'),250);
+  try{local=await allBooks()}catch(e){clearTimeout(slow);console.error(e);if(seq===openSeq){$('#drop').classList.remove('hide');fail('Could not load your library:\n'+(e.message||e),showHome)}return}
+  clearTimeout(slow);busy(false);
+  const have=new Set(local.map(r=>r.key));
   const list=local.concat(cloud.only(have)).sort((a,b)=>b.opened-a.opened);
   cloud.status();
   if(seq!==openSeq)return;
@@ -452,7 +500,7 @@ async function showHome(){
   }).join('');
 }
 async function openFromLib(k){
-  $('#libMsg').textContent='';const f=await getFile(k);if(f)return openBook(f,'lib');const c=cloud.meta(k);if(c&&c.od)cloud.download(c.od,c.title)}
+  $('#libMsg').textContent='';busy('Loading book…');let f;try{f=await getFile(k)}catch(e){return fail('Could not read this book from your library:\n'+(e.message||e))}if(f)return openBook(f,'lib');busy(false);const c=cloud.meta(k);if(c&&c.od)cloud.download(c.od,c.title)}
 async function removeBook(k){await delBook(k);cloud.gone(k);try{localStorage.removeItem(k);if(load('epubLastKey')===k)localStorage.removeItem('epubLastKey')}catch(e){}showHome()}
 
 /* ---------- sample book ---------- */
@@ -532,7 +580,8 @@ const drop=$('#drop');
 ['dragenter','dragover'].forEach(t=>addEventListener(t,e=>{e.preventDefault();if(document.body.classList.contains('min'))setMode('float');drop.classList.remove('hide');drop.classList.add('over')}));
 addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.classList.remove('over')});
 addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');addFiles(e.dataTransfer.files)});
-const ro=new ResizeObserver(()=>{if(book)layout(page/pages)});ro.observe($('#view'));
+let laidOut=false;   // only re-flow (and save the position) once the book's first page is really on screen
+const ro=new ResizeObserver(()=>{if(book&&laidOut)layout(page/pages)});ro.observe($('#view'));
 
 /* ---------- OneDrive: sign-in, browsing, and syncing your place ---------- */
 let odPending=null;
@@ -540,7 +589,7 @@ const cloud=(()=>{
   const CFG=window.EPUB_CONFIG||{},G='https://graph.microsoft.com/v1.0';
   const SCOPES=['User.Read','Files.Read','Files.ReadWrite.AppFolder'];
   const FILE='/me/drive/special/approot:/progress.json:/content';
-  let app=null,acct=null,ready=null,timer=null,busy=false,stack=[];
+  let app=null,acct=null,ready=null,timer=null,syncing=false,stack=[];
   const st=load('epubSync')||{};           // {dirty, at, err}
   let remote=load('epubCloud')||{books:{}}; // last copy of progress.json, so the library knows cloud books offline
   const gone=load('epubGone')||{};
@@ -604,18 +653,24 @@ const cloud=(()=>{
   }
   async function download(od,name){
     if(!navigator.onLine){$('#libMsg').textContent='You are offline. Connect to download this book from OneDrive.';om('You are offline.');return}
-    om('Downloading '+(name||'book')+'…');$('#libMsg').textContent='Downloading '+(name||'book')+' from OneDrive…';
+    om('Downloading '+(name||'book')+'…');busy('Connecting to OneDrive…');
     try{
       const base=(od.driveId?'/drives/'+od.driveId:'/me/drive')+'/items/'+od.id;
       const it=await (await g(base,{},true)).json();
       let buf;
       const u=it['@microsoft.graph.downloadUrl'];
-      if(u){const r=await fetch(u);if(!r.ok)throw new Error('download failed ('+r.status+')');buf=await r.arrayBuffer()}
-      else{const r=await g(base+'/content',{},true);if(!r.ok)throw new Error('download failed ('+r.status+')');buf=await r.arrayBuffer()}
+      const r=u?await fetch(u):await g(base+'/content',{},true);
+      if(!r.ok)throw new Error('download failed ('+r.status+')');
+      const total=+r.headers.get('content-length')||it.size||0;
+      if(r.body&&r.body.getReader){
+        const rd=r.body.getReader(),parts=[];let got=0;
+        for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;busy('Downloading '+(name||'book')+'\n'+mb(got)+(total?' of '+mb(total):''),total?got/total:null)}
+        const all=new Uint8Array(got);let o=0;for(const x of parts){all.set(x,o);o+=x.length}buf=all.buffer;
+      }else buf=await r.arrayBuffer();
       if(!buf.byteLength)throw new Error('the file is empty');
       odPending={id:od.id,driveId:od.driveId||''};closeAll();$('#libMsg').textContent='';
       await openBook(buf,'file');
-    }catch(e){const t=e.message==='signin'?'Sign in to OneDrive first.':'Could not download: '+e.message;om(t);$('#libMsg').textContent=t}
+    }catch(e){const t=e.message==='signin'?'Sign in to OneDrive first.':'Could not download from OneDrive:\n'+e.message;om(t);fail(t,()=>download(od,name))}
   }
 
   /* --- syncing your place --- */
@@ -638,9 +693,9 @@ const cloud=(()=>{
   }
   let first=true;
   async function sync(){
-    if(busy||!navigator.onLine)return status();
+    if(syncing||!navigator.onLine)return status();
     await init();if(!acct)return status();
-    busy=true;status('Syncing…');
+    syncing=true;status('Syncing…');
     try{
       const r=await g(FILE);const rem=r.status===404?{v:1,books:{}}:await r.json().catch(()=>({v:1,books:{}}));
       const list=await allBooks(),loc=localState(list),m=merge(loc,rem);
@@ -657,7 +712,7 @@ const cloud=(()=>{
       if(moved){const p=load(key);await render(p.c<book.spine.length?p.c:0,p.f||0);$('#libMsg').textContent=''}
       if(!book&&!$('#drop').classList.contains('hide'))showHome();
     }catch(e){st.err=e.message==='signin'?'Sign in to OneDrive to sync.':e.message;keep();console.warn(e)}
-    busy=false;first=false;status();
+    syncing=false;first=false;status();
   }
   function status(t){
     const el=$('#syncSt');if(!el)return;
@@ -734,8 +789,9 @@ setMode(win.shown||win.mode||'float');
 
 applyPrefs();
 (async()=>{
-  const list=await allBooks();
-  if(!list.length){const old=await idbGet('b','last');if(old){msg('Opening your last book…');await openBook(old,'file');req('b','readwrite',o=>o.delete('last')).catch(()=>{});return}}
+  busy('Loading your library…');
+  const list=await allBooks().catch(()=>null);
+  if(list&&!list.length){const old=await idbGet('b','last');if(old){msg('Opening your last book…');await openBook(old,'file');req('b','readwrite',o=>o.delete('last')).catch(()=>{});return}}
   await showHome();   // always start on the library; each book still reopens at its own page
   cloud.sync();
 })();
