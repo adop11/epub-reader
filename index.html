@@ -409,7 +409,12 @@ function applyPrefs(){
 
 /* ---------- library storage (IndexedDB) ---------- */
 let dbp=null;
-function idb(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('epubReader',3);r.onupgradeneeded=()=>{const d=r.result,tx=r.transaction;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('files')){const f=d.createObjectStore('files');tx.objectStore('books').openCursor().onsuccess=e=>{const c=e.target.result;if(!c)return;const v=c.value;if(v.data){f.put(v.data,v.key);delete v.data;c.update(v)}c.continue()}}};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
+function idb(){return dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('epubReader',3);r.onupgradeneeded=()=>{const d=r.result,tx=r.transaction;if(!d.objectStoreNames.contains('b'))d.createObjectStore('b');if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('files')){const f=d.createObjectStore('files');tx.objectStore('books').openCursor().onsuccess=e=>{const c=e.target.result;if(!c)return;const v=c.value;if(v.data){f.put(v.data,v.key);delete v.data;c.update(v)}c.continue()}}};r.onsuccess=()=>{const d=r.result;d.onversionchange=()=>{d.close();location.reload()};blockedNote(false);res(d)};r.onerror=()=>rej(r.error);r.onblocked=()=>blockedNote(true)}))}
+// an older copy of the reader open in another tab or window can hold up a storage update
+function blockedNote(on){
+  const t=on?'Finishing an update of your library. Close any other EPUB reader tabs or app windows, and it will continue by itself.':'';
+  for(const id of ['#msg','#libMsg']){const el=document.querySelector(id);if(el&&(on||el.dataset.blk))el.textContent=t;if(el)el.dataset.blk=on?'1':''}
+}
 function req(store,mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q.result===undefined?true:q.result);t.onerror=t.onabort=()=>rej(t.error)}))}
 const idbGet=(s,k)=>req(s,'readonly',o=>o.get(k)).then(r=>r===true?null:r).catch(()=>null);
 const allBooks=()=>req('books','readonly',o=>o.getAll()).then(r=>Array.isArray(r)?r:[]).catch(()=>[]);
