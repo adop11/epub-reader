@@ -30,6 +30,7 @@ body.max #app{left:0!important;top:0!important;width:100vw!important;height:100d
 body.min #app{display:none}
 body.home footer{display:none}
 body.home #tocBtn{display:none}
+.card.busy{cursor:progress}.card.busy .cv{opacity:.55}
 body.moving,body.moving *{user-select:none!important;cursor:inherit}
 body.moving #content{transition:none}
 .wbar{display:flex;align-items:center;gap:2px;height:36px;padding-inline:12px 4px;background:var(--shell);color:var(--shellink);cursor:grab;touch-action:none;user-select:none}
@@ -389,7 +390,7 @@ function progressOf(r){const p=load(r.key);if(!p)return 0;const v=p.pr!=null?p.p
 function ago(t){const m=(Date.now()-t)/6e4;if(m<1)return 'just now';if(m<60)return Math.floor(m)+' min ago';const h=m/60;if(h<24)return Math.floor(h)+' h ago';const d=Math.floor(h/24);if(d<30)return d+(d<2?' day':' days')+' ago';return new Date(t).toLocaleDateString()}
 const hues=['#1b3470','#5a2a6e','#0f5b55','#7a3b1d','#2d4a1e','#6b1f3a'];
 async function showHome(){
-  if(!book)document.body.classList.add('home');
+  if(!book){document.body.classList.add('home');$('#title').innerHTML='Your library'}
   const list=(await allBooks()).sort((a,b)=>b.opened-a.opened);
   const d=$('#drop');d.classList.remove('hide');d.classList.toggle('has',list.length>0);
   covUrls.forEach(URL.revokeObjectURL);covUrls=[];
@@ -405,7 +406,8 @@ async function showHome(){
       '<div class="meta"><b>'+(done?'Finished':pc+'%')+'</b><span>'+(p>0?ago(r.opened):'Not started')+'</span></div></button></div>';
   }).join('');
 }
-async function openFromLib(k){const r=await idbGet('books',k);if(r)openBook(r.data,'lib')}
+async function openFromLib(k){
+  $('#libMsg').textContent='';const r=await idbGet('books',k);if(r)openBook(r.data,'lib')}
 async function removeBook(k){await delBook(k);try{localStorage.removeItem(k);if(load('epubLastKey')===k)localStorage.removeItem('epubLastKey')}catch(e){}showHome()}
 
 /* ---------- sample book ---------- */
@@ -449,7 +451,7 @@ $('#libBtn').addEventListener('click',()=>{closeAll();closeBook();showHome()});
 $('#grid').addEventListener('click',e=>{
   const rm=e.target.closest('[data-rm]');
   if(rm){if(rm.classList.contains('sure'))removeBook(rm.dataset.rm);else{rm.classList.add('sure');rm.textContent='Remove?';setTimeout(()=>{if(rm.isConnected){rm.classList.remove('sure');rm.textContent='✕'}},3000)}return}
-  const o=e.target.closest('[data-key]');if(o)openFromLib(o.dataset.key);
+  const o=e.target.closest('[data-key]');if(o&&!o.closest('.card').classList.contains('busy')){o.closest('.card').classList.add('busy');const m=o.querySelector('.meta span');if(m)m.textContent='Opening…';openFromLib(o.dataset.key).finally(()=>o.closest('.card')?.classList.remove('busy'))}
 });
 $('#next').addEventListener('click',next);$('#prev').addEventListener('click',prev);
 $('#tapR').addEventListener('click',next);$('#tapL').addEventListener('click',prev);
@@ -537,8 +539,7 @@ applyPrefs();
 (async()=>{
   const list=await allBooks();
   if(!list.length){const old=await idbGet('b','last');if(old){msg('Opening your last book…');await openBook(old,'file');req('b','readwrite',o=>o.delete('last')).catch(()=>{});return}}
-  const lk=load('epubLastKey'),r=list.find(x=>x.key===lk);
-  if(r){msg('Opening your last book…');openBook(r.data,'lib')}else showHome();
+  await showHome();   // always start on the library; each book still reopens at its own page
 })();
 }
 </script>

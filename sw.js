@@ -1,6 +1,6 @@
 // Keeps the reader working offline. Books themselves live in IndexedDB.
 // Change VERSION whenever you publish new files so devices pick them up.
-const VERSION = 'epub-reader-v5';
+const VERSION = 'epub-reader-v6';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest',
   'vendor/jszip.min.js', 'vendor/msal-browser.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
@@ -22,8 +22,9 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {
-      const res = await fetch(req);
-      if (res.ok || res.type === 'opaque') cache.put(req, res.clone());
+      // same-origin: skip the browser's HTTP cache so a new version shows on the next open, without Ctrl+F5
+      const res = url.origin === location.origin ? await fetch(url.href, {cache: 'no-cache'}) : await fetch(req);
+      if (res.ok || res.type === 'opaque') cache.put(url.origin === location.origin ? url.href : req, res.clone());
       return res;
     } catch (err) {
       return (await cache.match(req, {ignoreSearch: true})) ||
