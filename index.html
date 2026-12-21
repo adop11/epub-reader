@@ -570,9 +570,13 @@ const cloud=(()=>{
     if(!navigator.onLine){$('#libMsg').textContent='You are offline. Connect to download this book from OneDrive.';om('You are offline.');return}
     om('Downloading '+(name||'book')+'…');$('#libMsg').textContent='Downloading '+(name||'book')+' from OneDrive…';
     try{
-      const it=await (await g('/me/drive/items/'+od.id+'?$select=id,name,@microsoft.graph.downloadUrl',{},true)).json();
-      const u=it['@microsoft.graph.downloadUrl'];if(!u)throw new Error('no download link');
-      const buf=await (await fetch(u)).arrayBuffer();
+      const base=(od.driveId?'/drives/'+od.driveId:'/me/drive')+'/items/'+od.id;
+      const it=await (await g(base,{},true)).json();
+      let buf;
+      const u=it['@microsoft.graph.downloadUrl'];
+      if(u){const r=await fetch(u);if(!r.ok)throw new Error('download failed ('+r.status+')');buf=await r.arrayBuffer()}
+      else{const r=await g(base+'/content',{},true);if(!r.ok)throw new Error('download failed ('+r.status+')');buf=await r.arrayBuffer()}
+      if(!buf.byteLength)throw new Error('the file is empty');
       odPending={id:od.id,driveId:od.driveId||''};closeAll();$('#libMsg').textContent='';
       await openBook(buf,'file');
     }catch(e){const t=e.message==='signin'?'Sign in to OneDrive first.':'Could not download: '+e.message;om(t);$('#libMsg').textContent=t}
